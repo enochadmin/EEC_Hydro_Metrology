@@ -49,8 +49,9 @@ class ExcelValidationController extends Controller
             ],
             'report' => [
                 'summary' => $report['summary'] ?? [],
-                'issues' => array_slice($report['issues'] ?? [], 0, 250),
-                'issues_total' => count($report['issues'] ?? []),
+                'issues' => $report['issues'] ?? [],
+                'issues_total' => $report['summary']['issues_total'] ?? count($report['issues'] ?? []),
+                'issues_stored_total' => count($report['issues'] ?? []),
             ],
             'stations' => $stations,
             'parameters' => Parameter::query()->with('defaultUnit:id,symbol')->orderBy('name')->get(['id', 'code', 'name', 'default_unit_id'])

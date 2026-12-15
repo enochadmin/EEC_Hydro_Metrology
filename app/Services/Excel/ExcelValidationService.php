@@ -49,6 +49,8 @@ class ExcelValidationService
         ];
 
         $issues = [];
+        $issueCounts = [];
+        $issuesTotal = 0;
         $issueLimit = (int) config('excel.limits.max_issues_stored', 5000);
         $seen = [];
         $stations = [];
@@ -74,11 +76,26 @@ class ExcelValidationService
             throw new RuntimeException('The transformed dataset could not be read.');
         }
 
-        $addIssue = function (array $row, string $code, string $message, string $severity, ?string $column = null, mixed $raw = null) use (&$issues, &$summary, $issueLimit): void {
+        $addIssue = function (array $row, string $code, string $message, string $severity, ?string $column = null, mixed $raw = null) use (&$issues, &$issuesTotal, &$issueCounts, &$summary, $issueLimit): void {
             $summary[$severity === 'error' ? 'errors' : 'warnings']++;
+            $issuesTotal++;
+            $rawValue = $raw ?? $row['source_value'] ?? null;
+            $issueCounts[$code] ??= [
+                'count' => 0,
+                'severity' => $severity,
+                'message' => $message,
+                'column' => $column,
+            ];
+            $issueCounts[$code]['count']++;
 
             if (count($issues) >= $issueLimit) {
                 return;
+            }
+
+            $sourceCell = $row['source_cell'] ?? null;
+
+            if ($column !== null && is_array($row['source_cells'] ?? null) && array_key_exists($column, $row['source_cells'])) {
+                $sourceCell = $row['source_cells'][$column];
             }
 
             $issues[] = [
@@ -87,9 +104,11 @@ class ExcelValidationService
                 'code' => $code,
                 'message' => $message,
                 'severity' => $severity,
-                'raw_value' => is_scalar($raw) ? (string) $raw : null,
+                'raw_value' => is_scalar($rawValue) ? (string) $rawValue : null,
                 'date' => $row['date'] ?? null,
                 'station' => $row['station_name'] ?? null,
+                'source_sheet' => $row['source_sheet'] ?? null,
+                'source_cell' => $sourceCell,
             ];
         };
 
@@ -105,9 +124,12 @@ class ExcelValidationService
             $station = trim((string) ($row['station_name'] ?? ''));
             $parameterCode = (string) ($row['parameter_code'] ?? '');
             $date = $row['date'] ?? null;
+            $status = $row['status'] ?? 'invalid';
 
             if ($station === '') {
-                $addIssue($row, 'MISSING_STATION', 'The row has no station name.', 'error', 'station_name');
+                if (($row['flag'] ?? null) !== 'MISSING_STATION') {
+                    $addIssue($row, 'MISSING_STATION', 'The row has no station name.', 'error', 'station_name');
+                }
             } else {
                 $stations[$station] = $stations[$station] ?? [
                     'name' => $station,
@@ -162,21 +184,29 @@ class ExcelValidationService
             }
 
             if ($date === null) {
-                $addIssue($row, 'INVALID_DATE', $row['message'] ?? 'The date is missing or invalid.', 'error', 'date');
+                if ($status !== 'invalid') {
+                    $addIssue($row, 'INVALID_DATE', $row['message'] ?? 'The date is missing or invalid.', 'error', 'date');
+                }
             } elseif (! preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $date) || ! checkdate((int) substr((string) $date, 5, 2), (int) substr((string) $date, 8, 2), (int) substr((string) $date, 0, 4))) {
-                $addIssue($row, 'INVALID_DATE', 'The date is not a real calendar date.', 'error', 'date', $date);
+                if (($row['flag'] ?? null) !== 'INVALID_DATE') {
+                    $addIssue($row, 'INVALID_DATE', 'The date is not a real calendar date.', 'error', 'date', $date);
+                }
             } else {
                 $dates[$date] = true;
             }
-
-            $status = $row['status'] ?? 'invalid';
 
             if ($status === 'missing') {
                 $summary['missing_rows']++;
                 $addIssue($row, 'MISSING_VALUE', 'No measurement was recorded for this date.', 'warning', 'value');
             } elseif ($status === 'invalid') {
                 $summary['invalid_rows']++;
-                $addIssue($row, $row['flag'] ?? 'INVALID_VALUE', $row['message'] ?? 'The value is invalid.', 'error', 'value', $row['value'] ?? null);
+                $issueColumn = match ($row['flag'] ?? null) {
+                    'MISSING_STATION' => 'station_name',
+                    'INVALID_PERIOD' => 'period',
+                    'INVALID_DATE' => 'date',
+                    default => 'value',
+                };
+                $addIssue($row, $row['flag'] ?? 'INVALID_VALUE', $row['message'] ?? 'The value is invalid.', 'error', $issueColumn, $row['value'] ?? null);
             } else {
                 $summary['valid_rows']++;
 
@@ -224,7 +254,9 @@ class ExcelValidationService
         $summary['station_parameter_errors'] = $stationParameterErrors;
         $summary['unknown_parameter_errors'] = $unknownParameterErrors;
         $summary['dates'] = count($dates);
-        $summary['issues_total'] = count($issues);
+        $summary['issues_total'] = $issuesTotal;
+        $summary['issues_stored'] = count($issues);
+        $summary['issue_counts'] = $issueCounts;
 
         $validationPath = 'excel/'.$batch->uuid.'/validation.json';
 

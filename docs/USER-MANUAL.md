@@ -37,6 +37,9 @@ configured).
 - Select a basin to reveal its sub-basins.
 - Station markers are coloured by type and clustered; click one for code, name,
   coordinates, parent basin, sub-basin, parameters and data availability.
+- Use the observation filter to show station totals for a date range. Choose a
+  single day to colour stations by that day's rainfall; select a station to see
+  its daily rainfall values by date and page through the selected range.
 - The layer panel toggles boundaries, sub-basins, stations and reference layers.
   Layers without a loaded dataset are hidden rather than drawn empty.
 
@@ -60,8 +63,11 @@ station markers can also be opened from the GIS map.
 4. **Transform** into one row per calendar date: zero is a valid reading, a
    hyphen or blank is missing, an impossible date is invalid. Nothing is
    committed yet.
-5. **Validate** — review issues, match or create the station, then import the
-   approved rows inside a transaction.
+5. **Validate** — review total and per-issue counts, then search or filter the
+   findings. Each detail identifies its worksheet, source cell, row, station/date,
+   uploaded value and severity. Match or create the station, then import the
+   approved rows inside a transaction. The error CSV also includes worksheet and
+   cell locations.
 
 If a second sheet restates the first, use **Comparison** to check it by calendar
 date. Differences are reported, never silently reconciled.

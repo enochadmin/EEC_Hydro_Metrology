@@ -6,9 +6,11 @@ use App\Models\Basin;
 use App\Models\GeoFeature;
 use App\Models\HydrologicalObservation;
 use App\Models\MonitoringStation;
+use App\Models\Parameter;
 use App\Models\SubBasin;
 use App\Support\GeoJson\GeoJsonConverter;
 use App\Support\GeoJson\GeoJsonSimplifier;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -263,6 +265,7 @@ class GisDataService
                     'group' => $type['group'] ?? 'Other',
                     'color' => $type['color'] ?? '#64748B',
                     'icon' => $type['icon'] ?? 'circle',
+                    'basin_id' => $station->basin_id,
                     'elevation_m' => $station->elevation_m !== null ? (float) $station->elevation_m : null,
                     'operator' => $station->operator,
                     'data_status' => $station->data_status,
@@ -311,13 +314,52 @@ class GisDataService
                 'is_active' => $stationParameter->is_active,
             ]);
 
+        $observedParameters = DB::table('hydrological_observations as ho')
+            ->join('parameters as p', 'p.id', '=', 'ho.parameter_id')
+            ->leftJoin('measurement_units as u', 'u.id', '=', 'p.default_unit_id')
+            ->where('ho.monitoring_station_id', $station->id)
+            ->select([
+                'p.id',
+                'p.code',
+                'p.name',
+                'u.symbol as unit',
+            ])
+            ->selectRaw('COUNT(*) as observation_count, MIN(ho.measured_at) as first_observed_at, MAX(ho.measured_at) as last_observed_at')
+            ->groupBy('p.id', 'p.code', 'p.name', 'u.symbol')
+            ->get()
+            ->keyBy('code');
+
+        $parametersByCode = collect($parameters)->keyBy('code');
+
+        foreach ($observedParameters as $code => $observedParameter) {
+            $parameter = $parametersByCode->get($code, [
+                'id' => (int) $observedParameter->id,
+                'code' => $observedParameter->code,
+                'name' => $observedParameter->name,
+                'unit' => $observedParameter->unit,
+                'sensor_reference' => null,
+                'starts_on' => null,
+                'ends_on' => null,
+                'is_active' => true,
+            ]);
+
+            $parameter['observation_count'] = (int) $observedParameter->observation_count;
+            $parameter['first_observed_at'] = $observedParameter->first_observed_at;
+            $parameter['last_observed_at'] = $observedParameter->last_observed_at;
+            $parametersByCode->put($code, $parameter);
+        }
+
+        $parameters = $parametersByCode
+            ->sortBy('name')
+            ->values();
+
         $availability = HydrologicalObservation::query()
             ->where('monitoring_station_id', $station->id)
             ->selectRaw('COUNT(*) as total, MIN(measured_at) as first_at, MAX(measured_at) as last_at')
             ->first();
 
         $unitByCode = collect($parameters)->pluck('unit', 'code')->all();
-        $selectedParameter = \App\Models\Parameter::query()
+        $selectedParameter = Parameter::query()
             ->where('code', $parameterCode)
             ->first(['id', 'code', 'name']);
 
@@ -326,7 +368,7 @@ class GisDataService
 
         if ($selectedParameter !== null) {
             $targetDate = $date !== null
-                ? \Illuminate\Support\Carbon::parse($date)->startOfDay()
+                ? Carbon::parse($date)->startOfDay()
                 : null;
 
             if ($targetDate === null) {
@@ -334,7 +376,7 @@ class GisDataService
                     ->where('monitoring_station_id', $station->id)
                     ->where('parameter_id', $selectedParameter->id)
                     ->max('measured_at');
-                $targetDate = $latest ? \Illuminate\Support\Carbon::parse($latest)->startOfDay() : now()->startOfDay();
+                $targetDate = $latest ? Carbon::parse($latest)->startOfDay() : now()->startOfDay();
             }
 
             $rows = HydrologicalObservation::query()
@@ -372,6 +414,7 @@ class GisDataService
                 ->values()
                 ->all();
         }
+
         return [
             'station' => [
                 'id' => $station->id,
@@ -379,6 +422,7 @@ class GisDataService
                 'code' => $station->code,
                 'name' => $station->name,
                 'name_alt' => $station->name_alt,
+                'basin_id' => $station->basin_id,
                 'station_class' => $station->station_class,
                 'class_label' => $station->classLabel(),
                 'class_color' => $station->classDefinition()['color'] ?? null,
@@ -549,12 +593,13 @@ class GisDataService
         $rows = DB::table('monitoring_stations as ms')
             ->join('hydrological_observations as ho', 'ho.monitoring_station_id', '=', 'ms.id')
             ->join('parameters as p', 'p.id', '=', 'ho.parameter_id')
+            ->join('basins as b', 'b.id', '=', 'ms.basin_id')
             ->whereNull('ms.deleted_at')
             ->whereNotNull('ms.latitude')
             ->whereNotNull('ms.longitude')
             ->where('p.code', $parameterCode)
             ->whereBetween('ho.measured_at', [$from.' 00:00:00', $to.' 23:59:59'])
-            ->groupBy('ms.id', 'ms.code', 'ms.name', 'ms.latitude', 'ms.longitude', 'ms.station_type', 'ms.basin_id')
+            ->groupBy('ms.id', 'ms.code', 'ms.name', 'ms.latitude', 'ms.longitude', 'ms.station_type', 'ms.basin_id', 'b.code', 'b.name')
             ->select([
                 'ms.id',
                 'ms.code',
@@ -563,6 +608,8 @@ class GisDataService
                 'ms.longitude',
                 'ms.station_type',
                 'ms.basin_id',
+                'b.code as basin_code',
+                'b.name as basin_name',
                 DB::raw('SUM(ho.value) as total_value'),
                 DB::raw('AVG(ho.value) as avg_value'),
                 DB::raw('COUNT(DISTINCT DATE(ho.measured_at)) as days_with_data'),
@@ -605,6 +652,12 @@ class GisDataService
                     'code' => $row->code,
                     'name' => $row->name,
                     'station_type' => $row->station_type,
+                    'basin_id' => (int) $row->basin_id,
+                    'basin' => [
+                        'id' => (int) $row->basin_id,
+                        'code' => $row->basin_code,
+                        'name' => $row->basin_name,
+                    ],
                     'type_label' => $type['label'] ?? $row->station_type,
                     'color' => $type['color'] ?? '#64748B',
                     'value' => $totalValue,
@@ -614,6 +667,9 @@ class GisDataService
                     'completeness_pct' => $completenessPct,
                     'max_value' => $maxValue,
                     'parameter_code' => $parameterCode,
+                    'from' => $from,
+                    'to' => $to,
+                    'is_daily' => $from === $to,
                 ],
             ];
         }
@@ -632,36 +688,56 @@ class GisDataService
     }
 
     /**
-     * Per-station monthly observation series for the popup mini-chart.
+     * Per-station daily observations, paged for the GIS station detail panel.
      *
      * @return array<string, mixed>
      */
-    public function stationMonthlySeries(MonitoringStation $station, string $from, string $to, string $parameterCode): array
+    public function stationDailySeries(MonitoringStation $station, string $from, string $to, string $parameterCode, int $page = 1): array
     {
-        $rows = DB::table('hydrological_observations as ho')
+        $query = DB::table('hydrological_observations as ho')
             ->join('parameters as p', 'p.id', '=', 'ho.parameter_id')
             ->where('ho.monitoring_station_id', $station->id)
             ->where('p.code', $parameterCode)
-            ->whereBetween('ho.measured_at', [$from.' 00:00:00', $to.' 23:59:59'])
-            ->groupByRaw('YEAR(ho.measured_at), MONTH(ho.measured_at)')
-            ->selectRaw('YEAR(ho.measured_at) as yr, MONTH(ho.measured_at) as mo, SUM(ho.value) as total, COUNT(*) as days')
-            ->orderByRaw('yr ASC, mo ASC')
+            ->whereBetween('ho.measured_at', [$from.' 00:00:00', $to.' 23:59:59']);
+
+        $total = (int) (clone $query)
+            ->selectRaw('COUNT(DISTINCT DATE(ho.measured_at)) as total')
+            ->value('total');
+        $perPage = 20;
+        $lastPage = max(1, (int) ceil($total / $perPage));
+        $currentPage = min(max(1, $page), $lastPage);
+        $parameter = Parameter::query()
+            ->with('defaultUnit:id,symbol')
+            ->where('code', $parameterCode)
+            ->first();
+
+        $rows = (clone $query)
+            ->selectRaw('DATE(ho.measured_at) as observation_date, SUM(ho.value) as total, COUNT(*) as readings')
+            ->groupByRaw('DATE(ho.measured_at)')
+            ->orderByDesc('observation_date')
+            ->offset(($currentPage - 1) * $perPage)
+            ->limit($perPage)
             ->get();
 
         $series = $rows->map(fn ($row): array => [
-            'year' => (int) $row->yr,
-            'month' => (int) $row->mo,
-            'label' => date('M Y', mktime(0, 0, 0, (int) $row->mo, 1, (int) $row->yr)),
+            'date' => (string) $row->observation_date,
             'total' => round((float) ($row->total ?? 0), 2),
-            'days' => (int) $row->days,
+            'readings' => (int) $row->readings,
         ])->all();
 
         return [
             'station_id' => $station->id,
             'parameter_code' => $parameterCode,
+            'unit' => $parameter?->defaultUnit?->symbol,
             'from' => $from,
             'to' => $to,
             'series' => $series,
+            'pagination' => [
+                'current_page' => $currentPage,
+                'last_page' => $lastPage,
+                'per_page' => $perPage,
+                'total' => $total,
+            ],
         ];
     }
 

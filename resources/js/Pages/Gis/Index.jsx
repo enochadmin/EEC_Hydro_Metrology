@@ -101,6 +101,8 @@ export default function Index({
     }));
     const rainfallFilterRef = useRef(rainfallFilter);
     rainfallFilterRef.current = rainfallFilter;
+    const selectedRef = useRef(selected);
+    selectedRef.current = selected;
 
     const shellRef = useRef(null);
     const bootstrapped = useRef(false);
@@ -232,6 +234,38 @@ export default function Index({
         setRainfallFilter((prev) => ({ ...prev, ...updates }));
     }, []);
 
+    const loadStationSeries = useCallback(async (stationId, filter, page = 1) => {
+        const url = `/gis/data/stations/${stationId}/series?from=${filter.from}&to=${filter.to}&parameter=${filter.parameter}&page=${page}`;
+
+        return getJson(url);
+    }, []);
+
+    const changeStationSeriesPage = useCallback(async (stationId, page) => {
+        const filter = rainfallFilterRef.current;
+
+        if (!filter.active || !filter.from || !filter.to) {
+            return;
+        }
+
+        try {
+            const seriesData = await loadStationSeries(stationId, filter, page);
+
+            setSelected((current) => current?.type === 'station' && Number(current.data.station.id) === Number(stationId)
+                ? {
+                    ...current,
+                    data: {
+                        ...current.data,
+                        series: seriesData.series,
+                        seriesPagination: seriesData.pagination,
+                        seriesUnit: seriesData.unit,
+                    },
+                }
+                : current);
+        } catch {
+            // Keep the current page visible if a later page cannot be loaded.
+        }
+    }, [loadStationSeries]);
+
     const applyRainfallFilter = useCallback(async (customFilter) => {
         const base = customFilter ?? rainfallFilterRef.current;
         // A single-day selection narrows the range to that day, so the layer
@@ -256,15 +290,63 @@ export default function Index({
                 loading: false,
                 meta: data.meta,
             }));
+
+            const selectedStation = selectedRef.current?.type === 'station' ? selectedRef.current.data.station : null;
+
+            if (selectedStation) {
+                try {
+                    const dayQuery = target.date ? `&date=${target.date}` : '';
+                    const [detail, seriesData] = await Promise.all([
+                        getJson(`/gis/data/stations/${selectedStation.id}?parameter=${target.parameter ?? 'rainfall'}${dayQuery}`),
+                        loadStationSeries(selectedStation.id, target),
+                    ]);
+
+                    detail.series = seriesData.series;
+                    detail.seriesPagination = seriesData.pagination;
+                    detail.seriesUnit = seriesData.unit;
+                    detail.rainfallFilter = { ...target, active: true };
+
+                    setSelected((current) => current?.type === 'station' && Number(current.data.station.id) === Number(selectedStation.id)
+                        ? { ...current, data: detail }
+                        : current);
+                } catch {
+                    // Keep the selected station details usable if its filtered data fails to load.
+                }
+            }
         } catch (error) {
             console.error('Failed to load observation filter:', error);
             setRainfallFilter((prev) => ({ ...prev, loading: false }));
         }
-    }, []);
+    }, [loadStationSeries]);
 
     const clearRainfallFilter = useCallback(async () => {
         setRainfallFilter((prev) => ({ ...prev, active: false, loading: false, meta: null }));
         await loadStations();
+
+        const selectedStation = selectedRef.current?.type === 'station' ? selectedRef.current.data.station : null;
+
+        if (selectedStation) {
+            try {
+                const detail = await getJson(`/gis/data/stations/${selectedStation.id}`);
+                setSelected((current) => current?.type === 'station' && Number(current.data.station.id) === Number(selectedStation.id)
+                    ? { ...current, data: detail }
+                    : current);
+            } catch {
+                setSelected((current) => {
+                    if (current?.type !== 'station' || Number(current.data.station.id) !== Number(selectedStation.id)) {
+                        return current;
+                    }
+
+                    const detail = { ...current.data };
+                    delete detail.rainfallFilter;
+                    delete detail.series;
+                    delete detail.seriesPagination;
+                    delete detail.seriesUnit;
+
+                    return { ...current, data: detail };
+                });
+            }
+        }
     }, [loadStations]);
 
     const selectStation = useCallback(async (id) => {
@@ -280,13 +362,13 @@ export default function Index({
 
             if (rainfallFilterRef.current.active) {
                 try {
-                    const seriesData = await getJson(
-                        `/gis/data/stations/${id}/series?from=${rainfallFilterRef.current.from}&to=${rainfallFilterRef.current.to}&parameter=${rainfallFilterRef.current.parameter}`
-                    );
+                    const seriesData = await loadStationSeries(id, rainfallFilterRef.current);
                     detail.series = seriesData.series;
-                    detail.rainfallFilter = rainfallFilterRef.current;
+                    detail.seriesPagination = seriesData.pagination;
+                    detail.seriesUnit = seriesData.unit;
+                    detail.rainfallFilter = { ...rainfallFilterRef.current };
                 } catch {
-                    // Series chart optional
+                    // Daily readings are optional; the station detail remains usable.
                 }
             }
 
@@ -303,7 +385,7 @@ export default function Index({
         } catch {
             // Ignore a failed detail request.
         }
-    }, [loadBasinContext]);
+    }, [loadBasinContext, loadStationSeries]);
 
     useEffect(() => {
         if (bootstrapped.current) {
@@ -352,6 +434,13 @@ export default function Index({
         }
     };
 
+    const clearBasinFilter = useCallback(() => {
+        setSelectedBasinId(null);
+        setSelectedSubBasinId(null);
+        setSubBasins(null);
+        setVisible((previous) => ({ ...previous, sub_basins: false }));
+    }, []);
+
     const resetView = () => {
         setFit({ bounds: ETHIOPIA_BOUNDS, key: Date.now() });
         setSelected(null);
@@ -384,10 +473,22 @@ export default function Index({
         return {
             ...stations,
             features: (stations.features ?? []).filter((feature) => (
-                !feature.properties.station_type || activeTypes.includes(feature.properties.station_type)
+                (!feature.properties.station_type || activeTypes.includes(feature.properties.station_type))
+                && (!selectedBasinId || Number(feature.properties.basin_id ?? feature.properties.basin?.id) === Number(selectedBasinId))
             )),
         };
-    }, [stations, activeTypes]);
+    }, [stations, activeTypes, selectedBasinId]);
+
+    const visibleBasins = useMemo(() => {
+        if (!basins || !selectedBasinId) {
+            return basins;
+        }
+
+        return {
+            ...basins,
+            features: (basins.features ?? []).filter((feature) => Number(feature.properties.id) === Number(selectedBasinId)),
+        };
+    }, [basins, selectedBasinId]);
 
     const handleSearchSelect = (result) => {
         if (result.type === 'basin') {
@@ -468,7 +569,7 @@ export default function Index({
                         minZoom={map.min_zoom}
                         maxZoom={map.max_zoom}
                         basemap={currentBasemap}
-                        basins={available.basins ? basins : null}
+                        basins={available.basins ? visibleBasins : null}
                         subBasins={subBasins}
                         stations={filteredStations}
                         visibleLayers={visible}
@@ -521,6 +622,10 @@ export default function Index({
                     <MapLegend
                         basins={basin_legend}
                         stationTypes={station_types}
+                        selectedBasinId={selectedBasinId}
+                        filteredStationCount={filteredStations?.features?.length ?? 0}
+                        onBasinSelect={selectBasin}
+                        onClearBasinFilter={clearBasinFilter}
                         observationMode={rainfallFilter.active ? {
                             active: true,
                             parameterCode: rainfallFilter.parameter,
@@ -548,9 +653,17 @@ export default function Index({
                             </div>
 
                             <div className="eec-scrollbar min-h-0 flex-1 overflow-y-auto p-4">
-                                {selected.type === 'basin' && <BasinInfoPanel basin={selected.data} />}
+                                {selected.type === 'basin' && (
+                                    <BasinInfoPanel
+                                        basin={selected.data}
+                                        filterActive={Boolean(selectedBasinId)}
+                                        onClearFilter={clearBasinFilter}
+                                    />
+                                )}
                                 {selected.type === 'sub_basin' && <SubBasinInfoPanel subBasin={selected.data} />}
-                                {selected.type === 'station' && <StationInfoPanel detail={selected.data} />}
+                                {selected.type === 'station' && (
+                                    <StationInfoPanel detail={selected.data} onSeriesPageChange={changeStationSeriesPage} />
+                                )}
                             </div>
                         </div>
                     )}

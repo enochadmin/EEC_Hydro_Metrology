@@ -326,6 +326,41 @@ class SubBasinController extends Controller
         return back()->with('success', 'Boundary removed from '.$subBasin->code.'.');
     }
 
+    public function restore(Request $request, string $subBasin, SubBasinService $subBasins): RedirectResponse
+    {
+        $subBasinModel = SubBasin::withTrashed()->findOrFail($subBasin);
+
+        Gate::authorize('restore', $subBasinModel);
+
+        $subBasins->restore($subBasinModel, $request->user());
+
+        return redirect()
+            ->route('sub-basins.show', $subBasinModel)
+            ->with('success', 'Sub-basin '.$subBasinModel->code.' restored from archive.');
+    }
+
+    public function exportBoundary(Request $request, SubBasin $subBasin): StreamedResponse
+    {
+        Gate::authorize('view', $subBasin);
+
+        $wkt = $subBasin->geometryWkt('boundary');
+        abort_if($wkt === null, 404, 'No boundary found for this sub-basin.');
+
+        $geoJson = GeoJsonConverter::wktToGeoJson($wkt);
+        $geoJson['properties'] = [
+            'sub_basin_code' => $subBasin->code,
+            'sub_basin_name' => $subBasin->name,
+            'basin_code' => $subBasin->basin?->code,
+            'srid' => 4326,
+        ];
+
+        $filename = 'eec-sub-basin-'.$subBasin->code.'-boundary-'.now()->format('Ymd-His').'.geojson';
+
+        return response()->streamDownload(function () use ($geoJson): void {
+            echo json_encode($geoJson, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        }, $filename, ['Content-Type' => 'application/geo+json']);
+    }
+
     public function storeDocument(StoreDocumentRequest $request, SubBasin $subBasin, DocumentService $documents): RedirectResponse
     {
         $document = $documents->store($subBasin, $request->file('file'), $request->validated('title'), $request->user());
@@ -381,6 +416,7 @@ class SubBasinController extends Controller
                 'sub_basins.data_status',
                 'sub_basins.is_active',
                 'sub_basins.data_source_id',
+                'sub_basins.deleted_at',
                 'sub_basins.created_at',
                 'sub_basins.updated_at',
             ])
@@ -396,6 +432,7 @@ class SubBasinController extends Controller
             })
             ->when($basinId, fn (Builder $query, int|string $value) => $query->where('basin_id', $value))
             ->when($status, fn (Builder $query, string $value) => $query->where('data_status', $value))
+            ->when($state === 'archived', fn (Builder $query) => $query->onlyTrashed())
             ->when($state === 'active', fn (Builder $query) => $query->where('is_active', true))
             ->when($state === 'inactive', fn (Builder $query) => $query->where('is_active', false))
             ->when($boundary === 'mapped', fn (Builder $query) => $query->whereNotNull('boundary'))
@@ -421,6 +458,7 @@ class SubBasinController extends Controller
             'boundary_status' => $subBasin->has_boundary ? 'mapped' : 'pending',
             'centroid_lat' => $subBasin->centroid_lat,
             'centroid_lng' => $subBasin->centroid_lng,
+            'deleted_at' => $subBasin->deleted_at,
             'created_at' => $subBasin->created_at?->toIso8601String(),
         ];
     }

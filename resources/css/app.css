@@ -252,6 +252,94 @@
     animation: welcome-orbit 1.4s linear infinite;
 }
 
+.welcome-3d-basin-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    border: 1px solid rgb(var(--line) / 0.9);
+    background: rgb(var(--surface) / 0.92);
+    color: rgb(var(--ink));
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    box-shadow: 0 2px 8px rgb(15 23 42 / 0.14);
+    backdrop-filter: blur(6px);
+    transition: opacity 220ms ease, transform 180ms ease;
+    cursor: pointer;
+}
+
+.welcome-3d-basin-badge:hover {
+    transform: translateY(-1px);
+    border-color: rgb(31 96 118 / 0.7);
+}
+
+.welcome-3d-basin-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 9999px;
+    flex-shrink: 0;
+}
+
+.welcome-3d-station-pin {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    transition: opacity 260ms ease, transform 260ms ease;
+}
+
+.welcome-3d-station-card {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    border-radius: 5px;
+    border: 1px solid rgb(255 255 255 / 0.28);
+    background: rgb(15 23 42 / 0.88);
+    color: #f8fafc;
+    font-size: 10.5px;
+    line-height: 1.2;
+    white-space: nowrap;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.28);
+    backdrop-filter: blur(6px);
+}
+
+.welcome-3d-station-pin:hover .welcome-3d-station-card {
+    background: rgb(31 96 118 / 0.96);
+    border-color: rgb(255 255 255 / 0.55);
+}
+
+.welcome-3d-station-name {
+    font-weight: 600;
+}
+
+.welcome-3d-station-elev {
+    font-variant-numeric: tabular-nums;
+    font-size: 9.5px;
+    color: #cbd5e1;
+}
+
+.welcome-3d-station-stem {
+    width: 1.5px;
+    height: 18px;
+    background: linear-gradient(to bottom, rgb(248 250 252 / 0.95), rgb(245 158 11 / 0.9));
+}
+
+.welcome-3d-station-anchor {
+    width: 8px;
+    height: 8px;
+    border-radius: 9999px;
+    background: #f59e0b;
+    border: 1.5px solid #ffffff;
+    box-shadow: 0 0 0 3px rgb(245 158 11 / 0.35);
+}
+
 @keyframes welcome-pulse {
     0% {
         transform: scale(0.55);

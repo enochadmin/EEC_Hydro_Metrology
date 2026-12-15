@@ -1,16 +1,15 @@
 import Badge from '@/Components/Badge';
 import { Card, CardBody, CardHeader } from '@/Components/Card';
 import PageHeader from '@/Components/PageHeader';
-import ChartCard from '@/Components/reports/ChartCard';
 import CoverageTiles from '@/Components/reports/CoverageTiles';
 import ExportMenu from '@/Components/reports/ExportMenu';
-import TimeSeriesChart from '@/Components/reports/TimeSeriesChart';
+import StationRainfallReport from '@/Components/reports/StationRainfallReport';
 import AppLayout from '@/Layouts/AppLayout';
 import { stationTypeLabel } from '@/Utils/basins';
 import { formatCoordinate, formatDateTime, formatDate, formatElevation, formatNumber } from '@/Utils/format';
 import { STATUS_TONES, formatPercent } from '@/Utils/reports';
 import { Head, Link } from '@inertiajs/react';
-import { Activity, BarChart3, Compass, FileText, ShieldCheck, Waves } from 'lucide-react';
+import { Activity, Compass, FileText, ShieldCheck, Waves } from 'lucide-react';
 
 function Field({ label, value }) {
     return (
@@ -21,7 +20,7 @@ function Field({ label, value }) {
     );
 }
 
-export default function StationReport({ report, trend, abilities = {} }) {
+export default function StationReport({ report, rainfallReport, abilities = {} }) {
     const { station, parameters, coverage, quality, recent } = report;
 
     const provisional = quality.pending + quality.flagged + quality.rejected;
@@ -120,19 +119,7 @@ export default function StationReport({ report, trend, abilities = {} }) {
                 </Card>
             </div>
 
-            <div className="mt-4">
-                <ChartCard
-                    icon={BarChart3}
-                    title="Monthly trend"
-                    description={trend ? `${trend.profile.name} · ${trend.metric_label}${trend.profile.unit ? ` (${trend.profile.unit})` : ''}` : 'No parameters are registered for this station.'}
-                    empty={!trend || trend.points.length === 0}
-                    emptyMessage="No approved observations are stored for this station, so no trend can be drawn."
-                >
-                    {trend && (
-                        <TimeSeriesChart points={trend.points} unit={trend.profile.unit} decimals={trend.profile.decimals} height={280} />
-                    )}
-                </ChartCard>
-            </div>
+            <StationRainfallReport station={station} report={rainfallReport} />
 
             <Card className="mt-4">
                 <CardHeader icon={Waves} title="Available parameters" description="Records, span and gaps for each instrument." />

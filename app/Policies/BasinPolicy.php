@@ -54,4 +54,9 @@ class BasinPolicy
     {
         return $user->can('view basins');
     }
+
+    public function restore(User $user, Basin $basin): bool
+    {
+        return $user->can('edit basins');
+    }
 }

@@ -15,6 +15,11 @@ export default defineConfig({
             '@': '/resources/js',
         },
     },
+    optimizeDeps: {
+        // MapLibre GL v6 loads a separate worker file (`maplibre-gl-worker.mjs`)
+        // that Vite's dependency pre-bundler does not copy into `.vite/deps/`.
+        exclude: ['maplibre-gl'],
+    },
     server: {
         // Bind to IPv4 explicitly: the default `localhost` binding produced a
         // http://[::1]:5173 hot file that some clients cannot reach.

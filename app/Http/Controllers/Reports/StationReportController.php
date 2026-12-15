@@ -4,11 +4,14 @@ namespace App\Http\Controllers\Reports;
 
 use App\Http\Controllers\Controller;
 use App\Models\MonitoringStation;
+use App\Models\Parameter;
 use App\Services\Reports\HydrologicalAnalysisService;
 use App\Services\Reports\ReportDocumentBuilder;
 use App\Services\Reports\ReportExportService;
 use App\Services\Reports\ReportQueryService;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -27,20 +30,75 @@ class StationReportController extends Controller
     ): Response {
         $report = $queries->station($station);
 
-        $trend = null;
+        $filters = $request->validate([
+            'rainfall_from' => ['nullable', 'date_format:Y-m-d'],
+            'rainfall_to' => ['nullable', 'date_format:Y-m-d'],
+            'rainfall_granularity' => ['nullable', 'in:daily,monthly,annual'],
+            'rainfall_view' => ['nullable', 'in:amount,cumulative'],
+        ]);
 
-        if ($report['parameters'] !== []) {
-            $parameter = $report['parameters'][0];
+        if (
+            ! empty($filters['rainfall_from'])
+            && ! empty($filters['rainfall_to'])
+            && $filters['rainfall_from'] > $filters['rainfall_to']
+        ) {
+            throw ValidationException::withMessages([
+                'rainfall_from' => 'The start date must be on or before the end date.',
+            ]);
+        }
 
-            $trend = $analysis->series([
-                'parameter_id' => $parameter['parameter_id'],
+        $rainfallReport = null;
+        $rainfallParameter = Parameter::query()->where('code', 'rainfall')->first();
+
+        if ($rainfallParameter !== null) {
+            $stationFilters = [
+                'parameter_id' => $rainfallParameter->id,
                 'station_id' => $station->id,
-            ], 'monthly');
+                'quality' => 'approved',
+            ];
+            $availability = $analysis->coverage($stationFilters);
+            $defaultTo = $availability['last_at'];
+            $defaultFrom = $availability['first_at'];
+
+            if ($defaultTo !== null && $defaultFrom !== null) {
+                $lastYearStart = CarbonImmutable::parse($defaultTo)->subDays(364)->toDateString();
+                $defaultFrom = max($defaultFrom, $lastYearStart);
+            }
+
+            $from = $filters['rainfall_from'] ?? $defaultFrom;
+            $to = $filters['rainfall_to'] ?? $defaultTo;
+            $granularity = $filters['rainfall_granularity'] ?? 'daily';
+            $view = $filters['rainfall_view'] ?? 'amount';
+            $seriesFilters = [
+                ...$stationFilters,
+                'from' => $from,
+                'to' => $to,
+            ];
+            $series = $analysis->series($seriesFilters, $granularity);
+
+            $rainfallReport = [
+                'available' => [
+                    'first_at' => $availability['first_at'],
+                    'last_at' => $availability['last_at'],
+                    'records' => $availability['records'],
+                ],
+                'filters' => [
+                    'from' => $from,
+                    'to' => $to,
+                    'granularity' => $granularity,
+                    'view' => $view,
+                ],
+                'profile' => $series['profile'],
+                'series' => $series,
+                'coverage' => $analysis->coverage($seriesFilters),
+                'peak' => collect($series['points'])->sortByDesc('value')->first(),
+                'point_limit' => (int) config('reports.max_points', 1500),
+            ];
         }
 
         return Inertia::render('Reports/Station', [
             'report' => $report,
-            'trend' => $trend,
+            'rainfallReport' => $rainfallReport,
             'abilities' => [
                 'export' => $request->user()->can('export reports'),
                 'export_restricted' => $request->user()->can('export restricted reports'),

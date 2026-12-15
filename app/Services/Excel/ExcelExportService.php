@@ -429,13 +429,15 @@ class ExcelExportService
             throw new RuntimeException('The error report could not be written.');
         }
 
-        fputcsv($handle, ['Row', 'Station', 'Date', 'Column', 'Code', 'Severity', 'Message', 'Raw value'], ',', '"', '\\');
+        fputcsv($handle, ['Row', 'Station', 'Date', 'Source sheet', 'Source cell', 'Column', 'Code', 'Severity', 'Message', 'Raw value'], ',', '"', '\\');
 
         foreach (($report['issues'] ?? []) as $issue) {
             fputcsv($handle, [
                 $issue['row_number'] ?? '',
                 $issue['station'] ?? '',
                 $issue['date'] ?? '',
+                $issue['source_sheet'] ?? '',
+                $issue['source_cell'] ?? '',
                 $issue['column'] ?? '',
                 $issue['code'] ?? '',
                 $issue['severity'] ?? '',

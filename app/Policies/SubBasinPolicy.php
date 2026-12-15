@@ -50,4 +50,9 @@ class SubBasinPolicy
     {
         return $user->can('view sub-basins');
     }
+
+    public function restore(User $user, SubBasin $subBasin): bool
+    {
+        return $user->can('edit sub-basins');
+    }
 }

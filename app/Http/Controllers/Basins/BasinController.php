@@ -368,6 +368,48 @@ class BasinController extends Controller
         return back()->with('success', 'Boundary removed.');
     }
 
+    public function restore(Request $request, string $basin, BasinService $basins): RedirectResponse
+    {
+        $basinModel = Basin::withTrashed()->findOrFail($basin);
+
+        Gate::authorize('restore', $basinModel);
+
+        $basins->restore($basinModel, $request->user());
+
+        return redirect()
+            ->route('basins.show', $basinModel)
+            ->with('success', 'Basin '.$basinModel->code.' restored from archive.');
+    }
+
+    public function exportBoundary(Request $request, Basin $basin): StreamedResponse
+    {
+        Gate::authorize('view', $basin);
+
+        $boundary = $basin->boundaries()
+            ->where('is_primary', true)
+            ->whereNull('deleted_at')
+            ->first();
+
+        abort_if($boundary === null, 404, 'No primary boundary found for this basin.');
+
+        $wkt = $boundary->geometryWkt('geom');
+        abort_if($wkt === null, 404, 'The boundary geometry is missing.');
+
+        $geoJson = GeoJsonConverter::wktToGeoJson($wkt);
+        $geoJson['properties'] = [
+            'basin_code' => $basin->code,
+            'basin_name' => $basin->name,
+            'boundary_name' => $boundary->name,
+            'srid' => 4326,
+        ];
+
+        $filename = 'eec-basin-'.$basin->code.'-boundary-'.now()->format('Ymd-His').'.geojson';
+
+        return response()->streamDownload(function () use ($geoJson): void {
+            echo json_encode($geoJson, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        }, $filename, ['Content-Type' => 'application/geo+json']);
+    }
+
     public function storeDocument(StoreDocumentRequest $request, Basin $basin, DocumentService $documents): RedirectResponse
     {
         $document = $documents->store($basin, $request->file('file'), $request->validated('title'), $request->user());
@@ -422,6 +464,7 @@ class BasinController extends Controller
                 'basins.is_active',
                 'basins.data_source_id',
                 'basins.source_note',
+                'basins.deleted_at',
                 'basins.created_at',
                 'basins.updated_at',
             ])
@@ -435,6 +478,7 @@ class BasinController extends Controller
                 });
             })
             ->when($status, fn (Builder $query, string $value) => $query->where('data_status', $value))
+            ->when($state === 'archived', fn (Builder $query) => $query->onlyTrashed())
             ->when($state === 'active', fn (Builder $query) => $query->where('is_active', true))
             ->when($state === 'inactive', fn (Builder $query) => $query->where('is_active', false))
             ->when($boundary === 'mapped', fn (Builder $query) => $query->whereHas('boundaries', fn (Builder $query) => $query->where('is_primary', true)))
@@ -463,6 +507,7 @@ class BasinController extends Controller
             'boundary_versions' => (int) $basin->boundaries_count,
             'boundary_status' => $this->boundaryStatus((bool) $basin->has_primary_boundary, (int) $basin->boundaries_count),
             'data_source' => $basin->dataSource?->only(['id', 'name']),
+            'deleted_at' => $basin->deleted_at,
             'created_at' => $basin->created_at?->toIso8601String(),
         ];
     }

@@ -93,9 +93,27 @@ class BasinService
     }
 
     /**
-     * @param  array<string, mixed>  $attributes
-     * @return array<string, mixed>
+     * Restore a soft-deleted basin.
+     *
+     * Restoring a basin only restores the registry record. Boundary versions
+     * remain as they were; the display geometry is unchanged unless it was
+     * separately cleared. Re-import a boundary if the display copy is missing.
      */
+    public function restore(Basin $basin, User $actor): void
+    {
+        DB::transaction(function () use ($basin, $actor): void {
+            $this->logger->log(
+                'basin.restored',
+                $basin,
+                'Basin '.$basin->code.' restored from archive.',
+                ['code' => $basin->code],
+                $actor,
+            );
+
+            $basin->restore();
+        });
+    }
+
     private function normalise(array $attributes): array
     {
         $attributes['code'] = Str::upper(trim((string) $attributes['code']));

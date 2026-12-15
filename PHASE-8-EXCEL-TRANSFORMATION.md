@@ -127,7 +127,9 @@ Dates are parsed from Excel serials or date strings. Formula values are resolved
 - missing values as warnings;
 - station coordinate gaps once per station.
 
-Findings are written to `validation.json`, mirrored into `data_import_errors`, and summarized on the batch. The report for sheet 1 is 767 findings: 736 missing-value warnings, 31 duplicate-date errors from the repeated `2011-01` month. Missing values are not errors; duplicates are.
+Findings are written to `validation.json`, mirrored into `data_import_errors`, and summarized on the batch. The validation page shows counts by issue type and highlights each detail with its worksheet, source cell, row, station/date, message, uploaded value and severity. Search, severity filters, issue-type filters and paging help locate a finding. Detailed rows are capped by `excel.limits.max_issues_stored` (default 5,000); summary and issue-type counts still include every finding. The error CSV includes source worksheet and cell columns.
+
+The report for sheet 1 is 767 findings: 736 missing-value warnings, 31 duplicate-date errors from the repeated `2011-01` month. Missing values are not errors; duplicates are.
 
 ---
 
@@ -210,7 +212,7 @@ Upload is limited to XLSX/XLS/CSV, 30 MB. The original is stored at `excel/{uuid
 | `Excel/Preview` | Worksheet tabs, detected structures with confidence, raw preview |
 | `Excel/ColumnMapping` | Editable field/day mapping, station and parameter defaults |
 | `Excel/Transformation` | Summary counters, transformed preview, original preview, export, validate, compare |
-| `Excel/Validation` | Findings table, station matching, import approval, error export |
+| `Excel/Validation` | Count-by-issue summary, searchable and filterable source-cell findings, station matching, import approval, error export |
 | `Excel/Comparison` | Match/difference/alignment report |
 | `Excel/ImportHistory` | File, worksheet, uploader, type, counts, status |
 

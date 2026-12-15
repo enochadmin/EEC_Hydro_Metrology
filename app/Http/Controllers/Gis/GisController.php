@@ -158,12 +158,13 @@ class GisController extends Controller
             'from' => ['required', 'date_format:Y-m-d'],
             'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
             'parameter' => ['nullable', 'string', 'max:60'],
+            'page' => ['nullable', 'integer', 'min:1'],
         ]);
 
         $parameterCode = $validated['parameter'] ?? 'rainfall';
 
         return response()->json(
-            $this->data->stationMonthlySeries($station, $validated['from'], $validated['to'], $parameterCode)
+            $this->data->stationDailySeries($station, $validated['from'], $validated['to'], $parameterCode, (int) ($validated['page'] ?? 1))
         );
     }
 

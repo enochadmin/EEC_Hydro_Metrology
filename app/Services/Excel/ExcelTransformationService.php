@@ -172,15 +172,36 @@ class ExcelTransformationService
             $elevation = $this->number($cells[$columns['elevation'] ?? ''] ?? null);
             $longitude = $this->coordinate($cells[$columns['longitude'] ?? ''] ?? null);
             $latitude = $this->coordinate($cells[$columns['latitude'] ?? ''] ?? null);
+            $sourceCells = [
+                'station_name' => isset($columns['station']) ? $columns['station'].$rowNumber : null,
+                'elevation' => isset($columns['elevation']) ? $columns['elevation'].$rowNumber : null,
+                'longitude' => isset($columns['longitude']) ? $columns['longitude'].$rowNumber : null,
+                'latitude' => isset($columns['latitude']) ? $columns['latitude'].$rowNumber : null,
+                'parameter' => isset($columns['parameter']) ? $columns['parameter'].$rowNumber : null,
+                'period' => collect(['year', 'month'])
+                    ->filter(fn (string $field): bool => isset($columns[$field]))
+                    ->map(fn (string $field): string => $columns[$field].$rowNumber)
+                    ->implode(' · '),
+            ];
 
             if ($station === null) {
-                $write($this->invalidRow($rowNumber, null, null, $parameterRaw, $parameterCode, 'MISSING_STATION', 'The row has no station name.'));
+                $invalidRow = $this->invalidRow($rowNumber, null, null, $parameterRaw, $parameterCode, 'MISSING_STATION', 'The row has no station name.');
+                $invalidRow['source_sheet'] = $sheetName;
+                $invalidRow['source_cells'] = $sourceCells;
+                $invalidRow['source_cell'] = $sourceCells['station_name'];
+                $invalidRow['source_value'] = $cells[$columns['station']] ?? null;
+                $write($invalidRow);
 
                 continue;
             }
 
             if ($year === null || $month === null || ! checkdate($month, 1, $year)) {
-                $write($this->invalidRow($rowNumber, $station, null, $parameterRaw, $parameterCode, 'INVALID_PERIOD', 'Year/month are missing or outside the calendar.'));
+                $invalidRow = $this->invalidRow($rowNumber, $station, null, $parameterRaw, $parameterCode, 'INVALID_PERIOD', 'Year/month are missing or outside the calendar.');
+                $invalidRow['source_sheet'] = $sheetName;
+                $invalidRow['source_cells'] = $sourceCells;
+                $invalidRow['source_cell'] = $sourceCells['period'];
+                $invalidRow['source_value'] = ($cells[$columns['year'] ?? ''] ?? '').' / '.($cells[$columns['month'] ?? ''] ?? '');
+                $write($invalidRow);
 
                 continue;
             }
@@ -215,6 +236,10 @@ class ExcelTransformationService
                     'message' => $message,
                     'source_cell' => $column.$rowNumber,
                     'source_sheet' => $sheetName,
+                    'source_cells' => [
+                        ...$sourceCells,
+                        'value' => $column.$rowNumber,
+                    ],
                 ];
 
                 $collectDate($row);
@@ -295,6 +320,12 @@ class ExcelTransformationService
                     'message' => $message,
                     'source_cell' => $column.$sourceRow,
                     'source_sheet' => $sheetName,
+                    'source_cells' => [
+                        'station_name' => null,
+                        'parameter' => null,
+                        'date' => $dayColumn.$sourceRow,
+                        'value' => $column.$sourceRow,
+                    ],
                 ];
 
                 $collectDate($row);
@@ -346,6 +377,12 @@ class ExcelTransformationService
                     'message' => 'The date cell is empty or not a calendar date.',
                     'source_cell' => $dateColumn.$rowNumber,
                     'source_sheet' => $sheetName,
+                    'source_cells' => [
+                        'station_name' => null,
+                        'parameter' => null,
+                        'date' => $dateColumn.$rowNumber,
+                        'value' => $valueColumn.$rowNumber,
+                    ],
                 ]);
 
                 continue;
@@ -374,6 +411,12 @@ class ExcelTransformationService
                         'message' => $resolved['message'],
                         'source_cell' => $valueColumn.$rowNumber,
                         'source_sheet' => $sheetName,
+                        'source_cells' => [
+                            'station_name' => null,
+                            'parameter' => null,
+                            'date' => $dateColumn.$rowNumber,
+                            'value' => $valueColumn.$rowNumber,
+                        ],
                     ]);
 
                     continue;
@@ -401,6 +444,12 @@ class ExcelTransformationService
                 'message' => $message,
                 'source_cell' => $valueColumn.$rowNumber,
                 'source_sheet' => $sheetName,
+                'source_cells' => [
+                    'station_name' => null,
+                    'parameter' => null,
+                    'date' => $dateColumn.$rowNumber,
+                    'value' => $valueColumn.$rowNumber,
+                ],
             ];
 
             $collectDate($row);

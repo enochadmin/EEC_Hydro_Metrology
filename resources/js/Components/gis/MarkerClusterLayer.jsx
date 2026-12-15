@@ -74,9 +74,12 @@ export default function MarkerClusterLayer({ features = [], onSelect }) {
                 });
 
                 const unit = properties.parameter_code === 'temperature' ? '°C' : (properties.parameter_code === 'streamflow' ? 'm³/s' : 'mm');
+                const periodTitle = properties.is_daily
+                    ? `Daily ${properties.parameter_code ?? 'observation'} · ${properties.from}`
+                    : `${properties.parameter_code ?? 'Observation'} total · ${properties.from} to ${properties.to}`;
 
                 marker.bindTooltip(
-                    `<strong>${properties.name}</strong> (${properties.code})<br/><span style="color:${style.fill}; font-weight:700; font-size:12px;">${Number(properties.value).toLocaleString()} ${unit}</span> · ${properties.completeness_pct}% data`,
+                    `<strong>${properties.name}</strong> (${properties.code})<br/><span style="color:${style.fill}; font-weight:700; font-size:12px;">${Number(properties.value).toLocaleString()} ${unit}</span><br/><span style="font-size:10px; color:#64748b;">${properties.is_daily ? properties.from : `${properties.completeness_pct}% data`}</span>`,
                     { sticky: true, direction: 'top', className: 'eec-map-tooltip' },
                 );
 
@@ -88,7 +91,7 @@ export default function MarkerClusterLayer({ features = [], onSelect }) {
                             <span style="font-size: 11px; color: #64748b;">(${properties.code})</span>
                         </div>
                         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px; margin-bottom: 8px;">
-                            <div style="font-size: 10px; text-transform: uppercase; font-weight: 600; color: #64748b; letter-spacing: 0.05em;">Total ${properties.parameter_code ?? 'Rainfall'}</div>
+                            <div style="font-size: 10px; text-transform: uppercase; font-weight: 600; color: #64748b; letter-spacing: 0.05em;">${periodTitle}</div>
                             <div style="font-size: 18px; font-weight: 700; color: #0284c7; margin: 2px 0;">${Number(properties.value).toLocaleString()} <span style="font-size: 12px; font-weight: 500;">${unit}</span></div>
                             <div style="font-size: 10.5px; color: #64748b; display: flex; justify-content: space-between;">
                                 <span>Daily Avg: <strong>${properties.avg_value ?? '—'} ${unit}</strong></span>

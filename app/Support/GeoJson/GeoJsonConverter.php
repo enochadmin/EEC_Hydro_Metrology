@@ -278,4 +278,202 @@ final class GeoJsonConverter
 
         return $formatted === '-0' ? '0' : $formatted;
     }
+
+    /**
+     * Convert WKT (POLYGON or MULTIPOLYGON) to a GeoJSON Feature.
+     *
+     * @return array{type: string, geometry: array{type: string, coordinates: list}, properties: list}
+     *
+     * @throws InvalidArgumentException
+     */
+    public static function wktToGeoJson(string $wkt): array
+    {
+        $wkt = trim($wkt);
+
+        if (! preg_match('/^([A-Za-z]+)\s*/', $wkt, $match)) {
+            throw new InvalidArgumentException('Invalid WKT: missing geometry type.');
+        }
+
+        $type = strtoupper($match[1]);
+        $body = trim(substr($wkt, strlen($match[0])));
+
+        $geometry = match ($type) {
+            'POLYGON' => ['type' => 'Polygon', 'coordinates' => self::parsePolygonBody($body)],
+            'MULTIPOLYGON' => ['type' => 'MultiPolygon', 'coordinates' => self::parseMultiPolygonBody($body)],
+            default => throw new InvalidArgumentException('Unsupported WKT type: '.$type),
+        };
+
+        return [
+            'type' => 'Feature',
+            'geometry' => $geometry,
+            'properties' => [],
+        ];
+    }
+
+    /**
+     * Parse the body of a POLYGON WKT: ((x y, ...), (x y, ...))
+     *
+     * @return list<list<list<float>>>
+     */
+    private static function parsePolygonBody(string $body): array
+    {
+        $inner = self::stripOuterParens($body);
+        $rings = self::splitTopLevel($inner, ',');
+
+        $result = [];
+        foreach ($rings as $ringStr) {
+            $ringStr = trim($ringStr);
+            $ringBody = self::stripOuterParens($ringStr);
+            $pairs = self::splitTopLevel($ringBody, ',');
+            $ring = [];
+            foreach ($pairs as $pairStr) {
+                $ring[] = self::parsePair(trim($pairStr));
+            }
+            $result[] = $ring;
+        }
+
+        return $result;
+    }
+
+    /**
+     * Parse the body of a MULTIPOLYGON WKT: (((x y, ...)), ((x y, ...)))
+     *
+     * @return list<list<list<list<float>>>>
+     */
+    private static function parseMultiPolygonBody(string $body): array
+    {
+        $inner = self::stripOuterParens($body);
+        $groups = self::splitPolygonGroups($inner);
+
+        $result = [];
+        foreach ($groups as $groupStr) {
+            $groupStr = trim($groupStr);
+            $polygonBody = '('.self::stripOuterParens($groupStr).')';
+            $result[] = self::parsePolygonBody($polygonBody);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Strip a single level of outer parentheses when they enclose the whole string.
+     */
+    private static function stripOuterParens(string $str): string
+    {
+        $str = trim($str);
+
+        if ($str === '' || $str[0] !== '(' || substr($str, -1) !== ')') {
+            return $str;
+        }
+
+        $depth = 0;
+        $length = strlen($str);
+
+        for ($i = 0; $i < $length; $i++) {
+            if ($str[$i] === '(') {
+                $depth++;
+            } elseif ($str[$i] === ')') {
+                $depth--;
+                if ($depth === 0 && $i < $length - 1) {
+                    return $str;
+                }
+            }
+        }
+
+        return substr($str, 1, -1);
+    }
+
+    /**
+     * Split by a separator that appears at parenthesis depth 0 only.
+     *
+     * @return list<string>
+     */
+    private static function splitTopLevel(string $str, string $separator): array
+    {
+        $parts = [];
+        $current = '';
+        $depth = 0;
+        $sepLen = strlen($separator);
+        $i = 0;
+
+        while ($i < strlen($str)) {
+            if ($str[$i] === '(') {
+                $depth++;
+                $current .= $str[$i];
+                $i++;
+            } elseif ($str[$i] === ')') {
+                $depth--;
+                $current .= $str[$i];
+                $i++;
+            } elseif ($depth === 0 && substr($str, $i, $sepLen) === $separator) {
+                $parts[] = $current;
+                $current = '';
+                $i += $sepLen;
+            } else {
+                $current .= $str[$i];
+                $i++;
+            }
+        }
+
+        $parts[] = $current;
+
+        return $parts;
+    }
+
+    /**
+     * Split a MULTIPOLYGON inner body into polygon groups: ((...)), ((...))
+     *
+     * @return list<string>
+     */
+    private static function splitPolygonGroups(string $str): array
+    {
+        $groups = [];
+        $current = '';
+        $depth = 0;
+        $started = false;
+
+        for ($i = 0; $i < strlen($str); $i++) {
+            $char = $str[$i];
+
+            if ($char === '(') {
+                $depth++;
+                $started = true;
+                $current .= $char;
+            } elseif ($char === ')') {
+                $depth--;
+                $current .= $char;
+                if ($depth === 0 && $started) {
+                    $groups[] = $current;
+                    $current = '';
+                    $started = false;
+                }
+            } elseif ($depth === 0 && $char === ',') {
+                continue;
+            } elseif ($depth > 0 || $started) {
+                $current .= $char;
+            }
+        }
+
+        if (trim($current) !== '') {
+            $groups[] = $current;
+        }
+
+        return $groups;
+    }
+
+    /**
+     * Parse a "lng lat" pair into [float, float].
+     *
+     * @return list<float>
+     */
+    private static function parsePair(string $pair): array
+    {
+        $parts = preg_split('/\s+/', trim($pair), 2, PREG_SPLIT_NO_EMPTY);
+
+        if (count($parts) < 2) {
+            throw new InvalidArgumentException('Invalid coordinate pair: '.$pair);
+        }
+
+        return [(float) $parts[0], (float) $parts[1]];
+    }
 }

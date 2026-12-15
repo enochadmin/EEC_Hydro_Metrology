@@ -28,7 +28,8 @@ Tests use small synthetic polygons as fixtures only; they never enter the develo
 | Legend | Basin colours and station-type colours, driven by server data |
 | GeoJSON import | National boundary, rivers and lakes with geometry, CRS and duplicate validation |
 | Dashboard | Embedded mini map; clicking a basin opens `/gis?basin=<id>` |
-| Performance | No observations on the map; simplified geometry; lazy layer loading; clustering |
+| Observation display | Date-filtered station observation markers plus daily station readings in the detail panel |
+| Performance | Simplified geometry; lazy layer loading; marker clustering |
 
 ---
 
@@ -106,7 +107,9 @@ All routes sit behind `auth` and the `view map` permission.
 | GET | `/gis/data/basins/{basin}` | basin panel, sub-basin FeatureCollection, station FeatureCollection |
 | GET | `/gis/data/sub-basins/{subBasin}` | sub-basin specification, bbox and stations |
 | GET | `/gis/data/stations` | station FeatureCollection; filters `types[]`, `basin_id`, `sub_basin_id` |
-| GET | `/gis/data/stations/{station}` | station detail, parameters, observation period |
+| GET | `/gis/data/stations/{station}` | station detail, parameters, observation period; optional `date` and `parameter` |
+| GET | `/gis/data/stations/rainfall` | station observation markers for `from`, `to` and optional `parameter` |
+| GET | `/gis/data/stations/{station}/series` | daily totals by uploaded observation date; accepts `from`, `to`, `parameter` and `page` |
 | GET | `/gis/data/features/{layer}` | `national_boundary`, `rivers`, `lakes` |
 | GET | `/gis/data/watersheds` | watershed polygons from the registry |
 | GET | `/gis/data/search?q=` | cross-layer search (minimum two characters) |
@@ -122,7 +125,8 @@ All routes sit behind `auth` and the `view map` permission.
 - **Hover** a basin: boundary thickens and the name follows the cursor.
 - **Click** a basin: panel shows name, code, area, sub-basin count, station count and a link to `/basins/{id}`; the view fits the basin bbox; its sub-basins load automatically.
 - **Click** a sub-basin: dashed polygon highlights, panel shows area, elevation, parent basin, station count and a link to `/sub-basins/{id}`.
-- **Click** a station: panel shows code, name, coordinates, parent basin, sub-basin, type, configured parameters and the observation period. No readings are sent.
+- **Click** a station: panel shows code, name, coordinates, parent basin, sub-basin, type, configured parameters and the observation period. With an observation filter active, it also shows daily totals by date; paging covers longer ranges.
+- **Filter observations** by parameter and date range to colour stations by their totals. Set a single day to show that day's value on the map and in the station popup.
 - **Search** returns basins, sub-basins, stations and features; choosing a result zooms and opens the relevant panel.
 - **Layers** toggle independently; station types can be switched off individually while the station layer stays on.
 - **Reset** returns to the Ethiopian extent and clears the selection.

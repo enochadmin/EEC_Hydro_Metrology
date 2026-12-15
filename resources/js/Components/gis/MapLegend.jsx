@@ -4,7 +4,16 @@ import { cn } from '@/Utils/cn';
  * Floating legend. Basin colours come from the server palette so the legend
  * and the polygons can never disagree.
  */
-export default function MapLegend({ basins = [], stationTypes = [], observationMode = null, className }) {
+export default function MapLegend({
+    basins = [],
+    stationTypes = [],
+    observationMode = null,
+    selectedBasinId = null,
+    filteredStationCount = 0,
+    onBasinSelect,
+    onClearBasinFilter,
+    className,
+}) {
     const mapped = basins.filter((basin) => basin.has_boundary);
     const isObs = Boolean(observationMode?.active);
 
@@ -55,16 +64,43 @@ export default function MapLegend({ basins = [], stationTypes = [], observationM
                     </div>
                 )}
                 <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">Basins</p>
+                    <div className="flex items-center justify-between gap-2">
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">Basins</p>
+                        {selectedBasinId && (
+                            <button
+                                type="button"
+                                onClick={onClearBasinFilter}
+                                className="text-[9.5px] font-medium text-brand-700 hover:underline focus-ring dark:text-brand-300"
+                            >
+                                Show all
+                            </button>
+                        )}
+                    </div>
+                    {selectedBasinId && (
+                        <p className="mt-1 rounded-md bg-brand-50 px-2 py-1 text-[9.5px] leading-relaxed text-brand-800 dark:bg-brand-950/30 dark:text-brand-200">
+                            {basins.find((basin) => Number(basin.id) === Number(selectedBasinId))?.name ?? 'Selected basin'}
+                            {' · '}{Number(filteredStationCount).toLocaleString()} stations shown
+                        </p>
+                    )}
                     {mapped.length === 0 ? (
                         <p className="mt-1 text-[10.5px] leading-relaxed text-muted">No basin polygons imported.</p>
                     ) : (
                         <ul className="mt-1 space-y-1">
                             {mapped.map((basin) => (
-                                <li key={basin.id} className="flex items-center gap-2">
-                                    <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: basin.color }} />
-                                    <span className="truncate text-[11px] text-ink">{basin.name}</span>
-                                    <span className="ml-auto font-mono text-[9.5px] text-muted">{basin.code}</span>
+                                <li key={basin.id}>
+                                    <button
+                                        type="button"
+                                        onClick={() => onBasinSelect?.(basin.id)}
+                                        aria-pressed={Number(selectedBasinId) === Number(basin.id)}
+                                        className={cn(
+                                            'flex w-full items-center gap-2 rounded px-1 py-0.5 text-left transition-colors hover:bg-canvas focus-ring',
+                                            Number(selectedBasinId) === Number(basin.id) && 'bg-brand-50 dark:bg-brand-950/30',
+                                        )}
+                                    >
+                                        <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: basin.color }} />
+                                        <span className="truncate text-[11px] text-ink">{basin.name}</span>
+                                        <span className="ml-auto font-mono text-[9.5px] text-muted">{basin.code}</span>
+                                    </button>
                                 </li>
                             ))}
                         </ul>

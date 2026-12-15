@@ -12,7 +12,7 @@ import { boundaryStatusMeta, dataStatusLabel, dataStatusTone } from '@/Utils/bas
 import { cn } from '@/Utils/cn';
 import { formatNumber } from '@/Utils/format';
 import { Head, router, usePage } from '@inertiajs/react';
-import { ArrowDown, ArrowUp, ArrowUpDown, Download, Eye, Pencil, Plus, Search, Trash2, Waves, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Download, Eye, Pencil, Plus, RefreshCw, Search, Trash2, Waves, X } from 'lucide-react';
 import { useState } from 'react';
 
 const filterClasses =
@@ -50,6 +50,8 @@ export default function Index({ basins, filters = {}, summary = {}, statuses = [
     const [search, setSearch] = useState(filters.search ?? '');
     const [pendingDelete, setPendingDelete] = useState(null);
     const [deleting, setDeleting] = useState(false);
+    const [pendingRestore, setPendingRestore] = useState(null);
+    const [restoring, setRestoring] = useState(false);
 
     const apply = (next = {}) => {
         const params = Object.fromEntries(
@@ -84,6 +86,21 @@ export default function Index({ basins, filters = {}, summary = {}, statuses = [
             onFinish: () => {
                 setDeleting(false);
                 setPendingDelete(null);
+            },
+        });
+    };
+
+    const confirmRestore = () => {
+        if (!pendingRestore) {
+            return;
+        }
+
+        router.post(`/basins/${pendingRestore.id}/restore`, {
+            preserveScroll: true,
+            onStart: () => setRestoring(true),
+            onFinish: () => {
+                setRestoring(false);
+                setPendingRestore(null);
             },
         });
     };
@@ -169,6 +186,7 @@ export default function Index({ basins, filters = {}, summary = {}, statuses = [
                             <option value="">All records</option>
                             <option value="active">Active</option>
                             <option value="inactive">Inactive</option>
+                            <option value="archived">Archived</option>
                         </select>
 
                         {hasFilters && (
@@ -244,15 +262,28 @@ export default function Index({ basins, filters = {}, summary = {}, statuses = [
                                                             <Pencil className="h-4 w-4" strokeWidth={1.75} />
                                                         </Button>
                                                     )}
-                                                    {can('delete basins') && (
-                                                        <Button
-                                                            variant="danger-ghost"
-                                                            size="icon"
-                                                            aria-label={`Delete ${basin.name}`}
-                                                            onClick={() => setPendingDelete(basin)}
-                                                        >
-                                                            <Trash2 className="h-4 w-4" strokeWidth={1.75} />
-                                                        </Button>
+                                                    {basin.deleted_at ? (
+                                                        can('edit basins') && (
+                                                            <Button
+                                                                variant="secondary-ghost"
+                                                                size="icon"
+                                                                aria-label={`Restore ${basin.name}`}
+                                                                onClick={() => setPendingRestore(basin)}
+                                                            >
+                                                                <RefreshCw className="h-4 w-4" strokeWidth={1.75} />
+                                                            </Button>
+                                                        )
+                                                    ) : (
+                                                        can('delete basins') && (
+                                                            <Button
+                                                                variant="danger-ghost"
+                                                                size="icon"
+                                                                aria-label={`Delete ${basin.name}`}
+                                                                onClick={() => setPendingDelete(basin)}
+                                                            >
+                                                                <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+                                                            </Button>
+                                                        )
                                                     )}
                                                 </div>
                                             </td>
@@ -279,6 +310,20 @@ export default function Index({ basins, filters = {}, summary = {}, statuses = [
                 processing={deleting}
                 onConfirm={confirmDelete}
                 onClose={() => setPendingDelete(null)}
+            />
+
+            <ConfirmDialog
+                open={Boolean(pendingRestore)}
+                title="Restore this basin?"
+                description={
+                    pendingRestore
+                        ? `${pendingRestore.code} — ${pendingRestore.name} will be restored from the archive.`
+                        : undefined
+                }
+                confirmLabel="Restore basin"
+                processing={restoring}
+                onConfirm={confirmRestore}
+                onClose={() => setPendingRestore(null)}
             />
         </AppLayout>
     );

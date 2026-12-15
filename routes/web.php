@@ -219,6 +219,14 @@ Route::middleware('auth')->group(function () {
             ->middleware('permission:import basin boundaries')
             ->name('boundary.destroy');
 
+        Route::post('{basin}/restore', [BasinController::class, 'restore'])
+            ->middleware('permission:edit basins')
+            ->name('restore');
+
+        Route::get('{basin}/boundary/export', [BasinController::class, 'exportBoundary'])
+            ->middleware('permission:view basins')
+            ->name('boundary.export');
+
         Route::post('{basin}/documents', [BasinController::class, 'storeDocument'])
             ->middleware('permission:edit basins')
             ->name('documents.store');
@@ -272,6 +280,14 @@ Route::middleware('auth')->group(function () {
         Route::delete('{subBasin}/boundary', [SubBasinController::class, 'destroyBoundary'])
             ->middleware('permission:import basin boundaries')
             ->name('boundary.destroy');
+
+        Route::post('{subBasin}/restore', [SubBasinController::class, 'restore'])
+            ->middleware('permission:edit sub-basins')
+            ->name('restore');
+
+        Route::get('{subBasin}/boundary/export', [SubBasinController::class, 'exportBoundary'])
+            ->middleware('permission:view sub-basins')
+            ->name('boundary.export');
 
         Route::post('{subBasin}/documents', [SubBasinController::class, 'storeDocument'])
             ->middleware('permission:edit sub-basins')

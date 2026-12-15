@@ -8,13 +8,46 @@ import AppLayout from '@/Layouts/AppLayout';
 import { severityTone, structureLabel } from '@/Utils/excel';
 import { formatNumber } from '@/Utils/format';
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { AlertTriangle, ClipboardCheck, Columns3, Download, MapPin, RadioTower, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, ClipboardCheck, Columns3, Download, MapPin, RadioTower, Search, ShieldCheck } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 export default function Validation({ batch, report = {}, stations = [], existingStations = [], basins = [], subBasins = [] }) {
     const { can } = useAuthorization();
     const summary = report.summary ?? {};
     const issues = report.issues ?? [];
+    const issueCounts = summary.issue_counts ?? {};
+    const [severityFilter, setSeverityFilter] = useState('all');
+    const [codeFilter, setCodeFilter] = useState('');
+    const [issueSearch, setIssueSearch] = useState('');
+    const [issuePage, setIssuePage] = useState(1);
+    const issuePageSize = 50;
+
+    const filteredIssues = useMemo(() => {
+        const query = issueSearch.trim().toLowerCase();
+
+        return issues.filter((issue) => {
+            if (severityFilter !== 'all' && issue.severity !== severityFilter) return false;
+            if (codeFilter && issue.code !== codeFilter) return false;
+
+            if (!query) return true;
+
+            return [
+                issue.code,
+                issue.message,
+                issue.station,
+                issue.date,
+                issue.column,
+                issue.source_sheet,
+                issue.source_cell,
+                issue.raw_value,
+            ].some((value) => String(value ?? '').toLowerCase().includes(query));
+        });
+    }, [issues, severityFilter, codeFilter, issueSearch]);
+
+    const issuePageCount = Math.max(1, Math.ceil(filteredIssues.length / issuePageSize));
+    const visiblePage = Math.min(issuePage, issuePageCount);
+    const pageIssues = filteredIssues.slice((visiblePage - 1) * issuePageSize, visiblePage * issuePageSize);
+    const issueCategories = Object.entries(issueCounts).sort(([, first], [, second]) => second.count - first.count);
 
     const initialMap = useMemo(() => {
         const map = {};
@@ -169,40 +202,143 @@ export default function Validation({ batch, report = {}, stations = [], existing
                     <CardHeader
                         icon={AlertTriangle}
                         title="Validation findings"
-                        description={`Showing ${issues.length} of ${formatNumber(report.issues_total ?? issues.length)} findings.`}
+                        description={`Showing ${formatNumber(pageIssues.length)} of ${formatNumber(filteredIssues.length)} matching findings · ${formatNumber(report.issues_total ?? issues.length)} total.`}
                     />
-                    {issues.length === 0 ? (
-                        <CardBody>
-                            <p className="text-[12px] text-muted">No findings yet. Run validation to build the report.</p>
-                        </CardBody>
-                    ) : (
-                        <div className="eec-scrollbar max-h-[520px] overflow-auto">
-                            <table className="w-full text-left text-[11.5px]">
-                                <thead className="sticky top-0 bg-canvas text-[9.5px] uppercase tracking-wide text-muted">
-                                    <tr>
-                                        <th className="px-3 py-2">Row</th>
-                                        <th className="px-3 py-2">Station</th>
-                                        <th className="px-3 py-2">Date</th>
-                                        <th className="px-3 py-2">Code</th>
-                                        <th className="px-3 py-2">Message</th>
-                                        <th className="px-3 py-2">Severity</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-line">
-                                    {issues.map((issue, index) => (
-                                        <tr key={`${issue.code}-${issue.row_number}-${index}`} className="hover:bg-canvas/40">
-                                            <td className="px-3 py-1.5 tabular text-muted">{issue.row_number || '—'}</td>
-                                            <td className="max-w-[130px] truncate px-3 py-1.5 text-ink">{issue.station || '—'}</td>
-                                            <td className="whitespace-nowrap px-3 py-1.5 tabular text-muted">{issue.date || '—'}</td>
-                                            <td className="whitespace-nowrap px-3 py-1.5 font-mono text-[10px] text-muted">{issue.code}</td>
-                                            <td className="px-3 py-1.5 text-muted">{issue.message}</td>
-                                            <td className="px-3 py-1.5"><Badge tone={severityTone(issue.severity)} size="sm">{issue.severity}</Badge></td>
-                                        </tr>
+                    <CardBody className="space-y-3">
+                        {issueCategories.length > 0 && (
+                            <div>
+                                <div className="mb-1.5 flex items-center justify-between gap-2">
+                                    <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">Count by issue type</p>
+                                    <button
+                                        type="button"
+                                        onClick={() => { setCodeFilter(''); setSeverityFilter('all'); setIssuePage(1); }}
+                                        className="text-[10px] font-medium text-brand-700 hover:underline dark:text-brand-300"
+                                    >
+                                        Clear filters
+                                    </button>
+                                </div>
+                                <div className="grid gap-1.5 sm:grid-cols-2">
+                                    {issueCategories.map(([code, category]) => (
+                                        <button
+                                            key={code}
+                                            type="button"
+                                            onClick={() => { setCodeFilter(codeFilter === code ? '' : code); setIssuePage(1); }}
+                                            className={`flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors ${codeFilter === code ? 'border-brand-400 bg-brand-50 dark:border-brand-500/50 dark:bg-brand-500/10' : 'border-line bg-canvas/30 hover:bg-canvas'}`}
+                                            aria-pressed={codeFilter === code}
+                                        >
+                                            <Badge tone={severityTone(category.severity)} size="sm">{category.severity}</Badge>
+                                            <span className="min-w-0 flex-1 truncate text-[10.5px] font-medium text-ink" title={category.message}>
+                                                {code.replaceAll('_', ' ')}
+                                            </span>
+                                            <span className={`shrink-0 text-[12px] font-semibold tabular ${category.severity === 'error' ? 'text-rose-700 dark:text-rose-300' : 'text-amber-700 dark:text-amber-300'}`}>
+                                                {formatNumber(category.count)}
+                                            </span>
+                                        </button>
                                     ))}
-                                </tbody>
-                            </table>
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                            <div className="relative min-w-0 flex-1">
+                                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+                                <input
+                                    value={issueSearch}
+                                    onChange={(event) => { setIssueSearch(event.target.value); setIssuePage(1); }}
+                                    placeholder="Search station, date, cell, issue…"
+                                    aria-label="Search validation findings"
+                                    className="h-9 w-full rounded-lg border-line bg-surface pl-8 pr-3 text-[11.5px] text-ink placeholder:text-muted focus:border-brand-500 focus:ring-brand-500"
+                                />
+                            </div>
+                            <select
+                                value={severityFilter}
+                                onChange={(event) => { setSeverityFilter(event.target.value); setIssuePage(1); }}
+                                aria-label="Filter findings by severity"
+                                className="h-9 rounded-lg border-line bg-surface px-2.5 text-[11.5px] text-ink"
+                            >
+                                <option value="all">All severities</option>
+                                <option value="error">Errors only</option>
+                                <option value="warning">Warnings only</option>
+                            </select>
                         </div>
-                    )}
+
+                        {issues.length === 0 ? (
+                            <p className="rounded-lg border border-dashed border-line px-3 py-5 text-center text-[12px] text-muted">No findings yet. Run validation to build the report.</p>
+                        ) : filteredIssues.length === 0 ? (
+                            <p className="rounded-lg border border-dashed border-line px-3 py-5 text-center text-[12px] text-muted">No findings match these filters.</p>
+                        ) : (
+                            <>
+                                <div className="eec-scrollbar max-h-[560px] overflow-auto rounded-lg border border-line">
+                                    <table className="w-full min-w-[850px] text-left text-[11px]">
+                                        <thead className="sticky top-0 bg-canvas text-[9.5px] uppercase tracking-wide text-muted">
+                                            <tr>
+                                                <th className="px-3 py-2">Where</th>
+                                                <th className="px-3 py-2">Station · Date</th>
+                                                <th className="px-3 py-2">Issue</th>
+                                                <th className="px-3 py-2">Details</th>
+                                                <th className="px-3 py-2">Uploaded value</th>
+                                                <th className="px-3 py-2">Severity</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-line">
+                                            {pageIssues.map((issue, index) => {
+                                                const source = [issue.source_sheet, issue.source_cell].filter(Boolean).join(' · ')
+                                                    || issue.column
+                                                    || (issue.row_number ? `Row ${issue.row_number}` : 'Station metadata');
+
+                                                return (
+                                                    <tr
+                                                        key={`${issue.code}-${issue.row_number}-${issue.source_cell ?? ''}-${index}`}
+                                                        className={`align-top hover:bg-canvas/50 ${issue.severity === 'error' ? 'bg-rose-50/40 dark:bg-rose-500/[0.04]' : 'bg-amber-50/30 dark:bg-amber-500/[0.03]'}`}
+                                                    >
+                                                        <td className={`border-l-2 px-3 py-2.5 ${issue.severity === 'error' ? 'border-rose-400' : 'border-amber-400'}`}>
+                                                            <code className="whitespace-nowrap rounded bg-surface px-1.5 py-1 font-mono text-[10px] font-semibold text-ink">{source}</code>
+                                                            <p className="mt-1 text-[9.5px] text-muted">
+                                                                {issue.row_number ? `Row ${issue.row_number}` : 'Station-level'}{issue.column ? ` · ${issue.column}` : ''}
+                                                            </p>
+                                                        </td>
+                                                        <td className="max-w-[150px] px-3 py-2.5">
+                                                            <p className="truncate font-medium text-ink" title={issue.station || ''}>{issue.station || '—'}</p>
+                                                            <p className="mt-0.5 whitespace-nowrap tabular text-muted">{issue.date || '—'}</p>
+                                                        </td>
+                                                        <td className="px-3 py-2.5 font-mono text-[10px] font-semibold text-ink">{issue.code}</td>
+                                                        <td className="min-w-[210px] px-3 py-2.5 leading-relaxed text-muted">{issue.message}</td>
+                                                        <td className="max-w-[130px] break-all px-3 py-2.5 font-mono text-[10px] text-ink">{issue.raw_value ?? '—'}</td>
+                                                        <td className="px-3 py-2.5"><Badge tone={severityTone(issue.severity)} size="sm">{issue.severity}</Badge></td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div className="flex flex-col gap-2 text-[10.5px] text-muted sm:flex-row sm:items-center sm:justify-between">
+                                    <span>
+                                        {formatNumber((visiblePage - 1) * issuePageSize + 1)}–{formatNumber(Math.min(visiblePage * issuePageSize, filteredIssues.length))} of {formatNumber(filteredIssues.length)} findings
+                                        {(report.issues_stored_total ?? issues.length) < (report.issues_total ?? issues.length) && ` · ${formatNumber(report.issues_stored_total ?? issues.length)} detailed rows saved of ${formatNumber(report.issues_total)} total`}
+                                    </span>
+                                    <div className="flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            disabled={visiblePage <= 1}
+                                            onClick={() => setIssuePage((page) => Math.max(1, page - 1))}
+                                            className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-1.5 font-medium text-ink disabled:cursor-not-allowed disabled:opacity-40"
+                                        >
+                                            <ChevronLeft className="h-3.5 w-3.5" /> Previous
+                                        </button>
+                                        <span className="tabular">Page {visiblePage} of {issuePageCount}</span>
+                                        <button
+                                            type="button"
+                                            disabled={visiblePage >= issuePageCount}
+                                            onClick={() => setIssuePage((page) => Math.min(issuePageCount, page + 1))}
+                                            className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-1.5 font-medium text-ink disabled:cursor-not-allowed disabled:opacity-40"
+                                        >
+                                            Next <ChevronRight className="h-3.5 w-3.5" />
+                                        </button>
+                                    </div>
+                                </div>
+                            </>
+                        )}
+                    </CardBody>
                 </Card>
 
                 <Card className="overflow-hidden">

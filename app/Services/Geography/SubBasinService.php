@@ -91,6 +91,27 @@ class SubBasinService
     }
 
     /**
+     * Restore a soft-deleted sub-basin.
+     *
+     * Restoring a sub-basin only restores the registry record. Its boundary
+     * is unchanged unless it was separately cleared.
+     */
+    public function restore(SubBasin $subBasin, User $actor): void
+    {
+        DB::transaction(function () use ($subBasin, $actor): void {
+            $this->logger->log(
+                'sub-basin.restored',
+                $subBasin,
+                'Sub-basin '.$subBasin->code.' restored from archive.',
+                ['code' => $subBasin->code, 'basin_id' => $subBasin->basin_id],
+                $actor,
+            );
+
+            $subBasin->restore();
+        });
+    }
+
+    /**
      * @param  array<string, mixed>  $attributes
      * @return array<string, mixed>
      */
